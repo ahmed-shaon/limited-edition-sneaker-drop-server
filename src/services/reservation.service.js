@@ -1,4 +1,5 @@
 import {prisma} from '../db/db.js';
+import { scheduleExpiry } from './expiryScheduler.js';
 
 /**
  * Create a reservation atomically
@@ -68,6 +69,9 @@ export const createReservation = async ({ userId, dropId }) => {
       },
     },
   });
+
+    // 5. Schedule precise expiry timeout for this reservation
+  scheduleExpiry(reservation);
 
   return reservation;
 };
