@@ -13,12 +13,12 @@ datasource db {
   provider = "postgresql"
 }
 
-
 model User {
-  id         String   @id @default(uuid()) @db.Uuid
-  username   String   @unique @db.VarChar(50)
-  email      String   @unique @db.VarChar(255)
-  createdAt  DateTime @default(now()) @map("created_at")
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username     String   @unique @db.VarChar(50)
+  email        String   @unique @db.VarChar(255)
+  passwordHash String   @map("password_hash") @db.Text
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   // Relations
   reservations Reservation[]
@@ -27,45 +27,30 @@ model User {
   @@map("users")
 }
 
-
 model Drop {
-  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name        String     @db.VarChar(255)
-  description String?    @db.Text
-  startsAt    DateTime   @map("starts_at") @db.Timestamptz
-  endsAt      DateTime?  @map("ends_at") @db.Timestamptz
-  status      DropStatus @default(SCHEDULED)
-  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name           String     @db.VarChar(255)
+  description    String?    @db.Text
+  price          Decimal    @db.Decimal(10, 2)
+  totalStock     Int        @map("total_stock")
+  availableStock Int        @map("available_stock")
+  imageUrl       String?    @map("image_url") @db.Text
+  startsAt       DateTime   @map("starts_at") @db.Timestamptz
+  endsAt         DateTime?  @map("ends_at") @db.Timestamptz
+  status         DropStatus @default(SCHEDULED)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz
 
   // Relations
-  items Item[]
+  reservations   Reservation[]
+  purchases      Purchase[]
 
   @@map("drops")
-}
-
-model Item {
-  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  dropId         String   @map("drop_id") @db.Uuid
-  name           String   @db.VarChar(255)
-  description    String?  @db.Text
-  price          Decimal  @db.Decimal(10, 2)
-  totalStock     Int      @map("total_stock")
-  availableStock Int      @map("available_stock")
-  imageUrl       String?  @map("image_url") @db.Text
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  // Relations
-  drop         Drop          @relation(fields: [dropId], references: [id], onDelete: Cascade)
-  reservations Reservation[]
-  purchases    Purchase[]
-
-  @@map("items")
 }
 
 model Reservation {
   id          String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId      String            @map("user_id") @db.Uuid
-  itemId      String            @map("item_id") @db.Uuid
+  dropId      String            @map("drop_id") @db.Uuid
   status      ReservationStatus @default(ACTIVE)
   reservedAt  DateTime          @default(now()) @map("reserved_at") @db.Timestamptz
   expiresAt   DateTime          @default(dbgenerated("NOW() + INTERVAL '60 seconds'")) @map("expires_at") @db.Timestamptz
@@ -73,10 +58,9 @@ model Reservation {
 
   // Relations
   user     User      @relation(fields: [userId], references: [id])
-  item     Item      @relation(fields: [itemId], references: [id])
+  drop     Drop      @relation(fields: [dropId], references: [id])
   purchase Purchase?
 
-  @@unique([userId, itemId], name: "one_active_reservation_per_user_item")
   @@index([expiresAt], name: "idx_reservations_expiry")
   @@map("reservations")
 }
@@ -84,17 +68,17 @@ model Reservation {
 model Purchase {
   id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId        String   @map("user_id") @db.Uuid
-  itemId        String   @map("item_id") @db.Uuid
+  dropId        String   @map("drop_id") @db.Uuid
   reservationId String   @unique @map("reservation_id") @db.Uuid
   pricePaid     Decimal  @map("price_paid") @db.Decimal(10, 2)
   purchasedAt   DateTime @default(now()) @map("purchased_at") @db.Timestamptz
 
   // Relations
   user        User        @relation(fields: [userId], references: [id])
-  item        Item        @relation(fields: [itemId], references: [id])
+  drop        Drop        @relation(fields: [dropId], references: [id])
   reservation Reservation @relation(fields: [reservationId], references: [id])
 
-  @@index([itemId, purchasedAt(sort: Desc)], name: "idx_purchases_item_purchased_at")
+  @@index([dropId, purchasedAt(sort: Desc)], name: "idx_purchases_drop_purchased_at")
   @@map("purchases")
 }
 

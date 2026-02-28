@@ -1,12 +1,12 @@
-import express from 'express';
+import http from 'http';
+import app from './app.js';
+import { init } from './socket.js';
 
-const app = express();
-const PORT = process.env.PORT || 8000;
+const PORT = process.env.PORT || 3000;
 
-app.get('/', (req, res) => {
-  res.send('Limited Edition Sneaker Drop Server is running!');
-});
+const httpServer = http.createServer(app);
+init(httpServer);
 
-app.listen(PORT, () => {
-  console.log(`Server is listening on port ${PORT}`);
+httpServer.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
 });
