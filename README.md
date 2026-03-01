@@ -1,361 +1,599 @@
-# Limited Edition Sneaker Drop Server
+# 👟 Sneaker Drop — Backend
 
-A backend server for managing limited-edition sneaker drops with real-time reservations, inventory management, and WebSocket-powered live updates.
+Node.js + Express backend for the Limited Edition Sneaker Drop system. Handles real-time inventory, atomic reservations, and drop scheduling.
 
-## Project Overview
-
-This server enables users to:
-- **Register and authenticate** with secure password hashing
-- **Browse active sneaker drops** with product information and top purchasers
-- **Reserve items** for 60 seconds before they expire
-- **Complete purchases** within the reservation window
-- **Receive real-time updates** via WebSockets for stock changes and reservation expirations
-
-The system automatically manages inventory, expiring reservations after 60 seconds, and returning stock to the available pool.
+---
 
 ## Tech Stack
 
-- **Runtime:** Node.js with ES modules
-- **Framework:** Express.js
-- **Database:** PostgreSQL with Prisma ORM
-- **Authentication:** JWT (JSON Web Tokens) with bcryptjs password hashing
-- **Real-time Communication:** Socket.IO
-- **Development:** Nodemon for hot reloading
-- **Adapter:** Prisma PostgreSQL adapter
+| Layer | Technology |
+|---|---|
+| Runtime | Node.js |
+| Framework | Express |
+| Database | PostgreSQL |
+| ORM | Prisma |
+| Real-time | Socket.io |
+| Auth | JWT + bcryptjs |
 
-### Key Dependencies
-
-```json
-{
-  "@prisma/adapter-pg": "^7.4.1",
-  "@prisma/client": "^7.4.1",
-  "bcryptjs": "^3.0.3",
-  "cors": "^2.8.6",
-  "dotenv": "^17.3.1",
-  "express": "^5.2.1",
-  "jsonwebtoken": "^9.0.3",
-  "pg": "^8.19.0",
-  "socket.io": "^4.8.3"
-}
-```
+---
 
 ## Project Structure
 
 ```
-limited-edition-sneaker-drop-server/
+server/
 ├── prisma/
-│   ├── schema.prisma          # Database schema definition
-│   └── migrations/             # Database migration history
-├── generated/
-│   └── prisma/                # Auto-generated Prisma client types
+│   ├── schema.prisma              # Database schema
+│   └── migrations/                # Auto-generated migration files
+│       └── 20240101000000_init/
+│           └── migration.sql
 ├── src/
-│   ├── app.js                 # Express app configuration
-│   ├── server.js              # HTTP server entry point
-│   ├── socket.js              # WebSocket initialization
-│   ├── controllers/           # Route handlers
+│   ├── controllers/               # Request/response logic
 │   │   ├── auth.controller.js
 │   │   ├── drop.controller.js
 │   │   ├── reservation.controller.js
 │   │   └── purchase.controller.js
-│   ├── services/              # Business logic
+│   ├── services/                  # Business logic + Prisma queries
 │   │   ├── auth.service.js
 │   │   ├── drop.service.js
+│   │   ├── dropScheduler.js       # Drop activation/ending scheduler
+│   │   ├── expiryScheduler.js     # Reservation expiry scheduler
 │   │   ├── reservation.service.js
-│   │   ├── purchase.service.js
-│   │   └── expiryScheduler.js # Automatic reservation expiry
-│   ├── routes/                # API endpoints
+│   │   └── purchase.service.js
+│   ├── routes/                    # Express route definitions
 │   │   ├── auth.routes.js
 │   │   ├── drop.routes.js
 │   │   ├── reservation.routes.js
 │   │   └── purchase.routes.js
-│   ├── middlewares/           # Authentication & middleware
-│   │   └── authenticate.js
-│   ├── db/                    # Database configuration
-│   │   └── db.js
-│   └── jobs/                  # Background jobs
-│       └── expiryJob.js
-├── package.json
-├── prisma.config.js
-└── README.md
+│   ├── middlewares/
+│   │   └── authenticate.js        # JWT middleware
+│   ├── prisma/
+│   │   └── client.js              # Prisma client singleton
+│   ├── app.js                     # Express app setup
+│   ├── socket.js                  # Socket.io singleton
+│   └── server.js                  # HTTP server entry point
+├── .env.example
+└── package.json
 ```
+
+---
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js (v18 or higher recommended)
-- PostgreSQL database
-- Environment variables configured
+- Node.js v18+
+- PostgreSQL running locally
+- npm
 
-### Installation
+---
 
-1. **Clone the repository**
-   ```bash
-   git clone <repository-url>
-   cd limited-edition-sneaker-drop-server
-   ```
+### 1. Install Dependencies
 
-2. **Install dependencies**
-   ```bash
-   npm install
-   ```
+```bash
+cd server
+npm install
+```
 
-3. **Configure environment variables**
-   Create a `.env` file in the root directory:
-   ```
-   DATABASE_URL=postgresql://user:password@localhost:5432/sneaker_drops
-   PORT=3000
-   JWT_SECRET=your_jwt_secret_key
-   ```
+---
 
-4. **Set up the database**
-   ```bash
-   npx prisma migrate dev
-   ```
+### 2. Environment Variables
 
-5. **Generate Prisma client**
-   ```bash
-   npx prisma generate
-   ```
+Create a `.env` file in the `server` directory:
 
-### Running the Server
+```env
+DATABASE_URL="postgresql://your_user:your_password@localhost:5432/sneaker_drop"
+JWT_SECRET="your_super_secret_jwt_key"
+PORT=8000
+```
 
-**Development mode** (with hot reloading):
+Replace `your_user` and `your_password` with your PostgreSQL credentials.
+
+---
+
+### 3. Database Setup
+
+First create the database in PostgreSQL:
+
+```bash
+psql -U postgres
+```
+
+```sql
+CREATE DATABASE sneaker_drop;
+\q
+```
+
+---
+
+### 4. Run Prisma Migrations
+
+The migration files are already included in the project under `prisma/migrations/`. You do **not** need to create them — just apply them:
+
+```bash
+npx prisma migrate deploy
+```
+
+This will apply all existing migrations and create the following tables in your database:
+
+| Table | Description |
+|---|---|
+| `users` | Registered users |
+| `drops` | Merch drop events |
+| `reservations` | Active/expired/completed reservations |
+| `purchases` | Completed purchases |
+
+And the following enums:
+
+| Enum | Values |
+|---|---|
+| `drop_status` | `SCHEDULED`, `ACTIVE`, `ENDED` |
+| `reservation_status` | `ACTIVE`, `COMPLETED`, `EXPIRED` |
+
+> **Note:** Use `prisma migrate deploy` (not `prisma migrate dev`) when applying existing migrations. `migrate dev` is for creating new migrations during development.
+
+---
+
+### 5. Generate Prisma Client
+
+```bash
+npx prisma generate
+```
+
+---
+
+### 6. Start the Server
+
 ```bash
 npm run dev
 ```
 
-**Production mode**:
-```bash
-npm start
+Server runs at `http://localhost:8000`
+
+To verify the server is running:
+
+```
+GET http://localhost:8000/api/health
 ```
 
-The server will start on `http://localhost:3000` (or your configured PORT).
+Expected response:
+```json
+{ "success": true, "message": "Server is healthy!" }
+```
+
+---
+
+### Optional — View Database in Browser
+
+```bash
+npx prisma studio
+```
+
+Opens a visual database browser at `http://localhost:5555`
+
+---
 
 ## API Endpoints
 
-### Authentication
+---
 
-#### Register User
-```http
-POST /api/auth/register
-Content-Type: application/json
+### Auth
 
+#### `POST /api/auth/register`
+Register a new user. Returns a JWT token immediately.
+
+**Request Body:**
+```json
 {
-  "username": "sneaker_fan",
-  "email": "user@example.com",
-  "password": "secure_password"
+  "username": "sneakerhead99",
+  "email": "test@test.com",
+  "password": "password123"
 }
 ```
 
-#### Login User
-```http
-POST /api/auth/login
-Content-Type: application/json
-
+**Response `201`:**
+```json
 {
-  "email": "user@example.com",
-  "password": "secure_password"
+  "success": true,
+  "message": "User registered successfully.",
+  "data": {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "user": {
+      "id": "uuid",
+      "username": "sneakerhead99",
+      "email": "test@test.com",
+      "createdAt": "2026-03-01T10:00:00.000Z"
+    }
+  }
 }
-
-Response: { "token": "jwt_token_here" }
 ```
+
+---
+
+#### `POST /api/auth/login`
+Login with email and password.
+
+**Request Body:**
+```json
+{
+  "email": "test@test.com",
+  "password": "password123"
+}
+```
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "message": "Login successful.",
+  "data": {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "user": {
+      "id": "uuid",
+      "username": "sneakerhead99",
+      "email": "test@test.com"
+    }
+  }
+}
+```
+
+---
 
 ### Drops
 
-#### Create a Drop
-```http
-POST /api/drops
-Authorization: Bearer <token>
-Content-Type: application/json
+#### `GET /api/drops`
+Get all active drops with top 3 recent purchasers. No auth required.
 
+**No request body.**
+
+**Response `200`:**
+```json
 {
-  "name": "Air Jordan 1",
-  "description": "Retro High OG Bred",
-  "price": "199.99",
-  "totalStock": 100,
-  "imageUrl": "https://...",
-  "startsAt": "2026-03-01T10:00:00Z",
-  "endsAt": "2026-03-01T15:00:00Z"
-}
-```
-
-#### Get Active Drops
-```http
-GET /api/drops
-
-Response:
-{
-  "drops": [
+  "success": true,
+  "data": [
     {
       "id": "uuid",
-      "name": "Air Jordan 1",
-      "price": "199.99",
-      "availableStock": 85,
-      "imageUrl": "https://...",
-      "startsAt": "2026-03-01T10:00:00Z",
-      "topPurchasers": [
-        { "username": "user1" },
-        { "username": "user2" },
-        { "username": "user3" }
-      ]
+      "name": "Air Jordan 1 - Chicago",
+      "description": "The iconic Air Jordan 1 in the classic Chicago colorway.",
+      "price": "180.00",
+      "totalStock": 10,
+      "availableStock": 8,
+      "imageUrl": "https://example.com/aj1-chicago.png",
+      "startsAt": "2026-03-01T10:00:00.000Z",
+      "endsAt": "2026-03-15T18:00:00.000Z",
+      "status": "ACTIVE",
+      "createdAt": "2026-03-01T09:00:00.000Z",
+      "recentPurchasers": ["jordan23", "kicks4eva"]
     }
   ]
 }
 ```
 
-### Reservations
+---
 
-#### Create a Reservation
-Reserves an item for 60 seconds (protected route)
-```http
-POST /api/reservations
-Authorization: Bearer <token>
-Content-Type: application/json
+#### `POST /api/drops`
+Create a new merch drop. `startsAt` and `endsAt` cannot exceed 24 days from now.
 
+**Request Body:**
+```json
 {
-  "dropId": "drop-uuid"
+  "name": "Air Jordan 1 - Chicago",
+  "description": "The iconic Air Jordan 1 in the classic Chicago colorway.",
+  "price": 180.00,
+  "totalStock": 10,
+  "imageUrl": "https://example.com/aj1-chicago.png",
+  "startsAt": "2026-03-05T10:00:00.000Z",
+  "endsAt": "2026-03-15T18:00:00.000Z"
 }
 ```
 
-#### Get Active Reservation
-Returns the user's current active reservation (protected route)
-```http
-GET /api/reservations/active
-Authorization: Bearer <token>
-```
+> `description`, `imageUrl`, and `endsAt` are optional.
 
-#### Cancel Reservation
-Cancels a reservation and returns stock (protected route)
-```http
-DELETE /api/reservations/:dropId
-Authorization: Bearer <token>
-```
-
-### Purchases
-
-#### Complete a Purchase
-Completes a purchase within the reservation period (protected route)
-```http
-POST /api/purchases
-Authorization: Bearer <token>
-Content-Type: application/json
-
+**Response `201`:**
+```json
 {
-  "completionData": "additional_info"
+  "success": true,
+  "data": {
+    "id": "uuid",
+    "name": "Air Jordan 1 - Chicago",
+    "description": "The iconic Air Jordan 1 in the classic Chicago colorway.",
+    "price": "180.00",
+    "totalStock": 10,
+    "availableStock": 10,
+    "imageUrl": "https://example.com/aj1-chicago.png",
+    "startsAt": "2026-03-05T10:00:00.000Z",
+    "endsAt": "2026-03-15T18:00:00.000Z",
+    "status": "SCHEDULED",
+    "createdAt": "2026-03-01T09:00:00.000Z"
+  }
 }
 ```
 
-## Database Schema
+---
 
-### Users
-- `id` (UUID, primary key)
-- `username` (unique, string)
-- `email` (unique, string)
-- `passwordHash` (hashed password)
-- `createdAt` (timestamp)
+#### `PATCH /api/drops/:id/activate`
+Manually activate a scheduled drop before its `startsAt`. Fails if drop is already `ACTIVE` or `ENDED`.
 
-### Drops
-- `id` (UUID, primary key)
-- `name` (string)
-- `description` (text, optional)
-- `price` (decimal)
-- `totalStock` (integer)
-- `availableStock` (integer)
-- `imageUrl` (URL, optional)
-- `startsAt` (timestamp)
-- `endsAt` (timestamp, optional)
-- `status` (enum: SCHEDULED, ACTIVE, ENDED)
-- `createdAt` (timestamp)
+**No request body.**
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "message": "Drop activated successfully.",
+  "data": {
+    "id": "uuid",
+    "name": "Air Jordan 1 - Chicago",
+    "status": "ACTIVE",
+    ...
+  }
+}
+```
+
+---
+
+#### `PATCH /api/drops/:id/end`
+Manually end an active drop. Fails if there are active reservations on the drop.
+
+**No request body.**
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "message": "Drop ended successfully."
+}
+```
+
+**Response `409` — Active reservations exist:**
+```json
+{
+  "success": false,
+  "message": "Cannot end drop while there are active reservations. Wait for them to expire or complete."
+}
+```
+
+---
+
+#### `PATCH /api/drops/:id/stock`
+Update total stock. Recalculates available stock automatically. Cannot be used on `ENDED` drops.
+
+**Request Body:**
+```json
+{
+  "totalStock": 20
+}
+```
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "message": "Stock updated successfully.",
+  "data": {
+    "id": "uuid",
+    "name": "Air Jordan 1 - Chicago",
+    "totalStock": 20,
+    "availableStock": 18,
+    ...
+  }
+}
+```
+
+---
 
 ### Reservations
-- `id` (UUID, primary key)
-- `userId` (foreign key)
-- `dropId` (foreign key)
-- `status` (enum: ACTIVE, COMPLETED, EXPIRED)
-- `reservedAt` (timestamp)
-- `expiresAt` (timestamp, defaults to 60 seconds from creation)
-- `completedAt` (timestamp, optional)
+
+> All reservation endpoints require `Authorization: Bearer <token>` header.
+
+#### `POST /api/reservations`
+Reserve a drop. Atomically decrements stock. Reservation expires in 60 seconds.
+
+**Request Body:**
+```json
+{
+  "dropId": "uuid"
+}
+```
+
+**Response `201`:**
+```json
+{
+  "success": true,
+  "message": "Item reserved successfully. You have 60 seconds to complete your purchase.",
+  "data": {
+    "reservationId": "uuid",
+    "dropId": "uuid",
+    "expiresAt": "2026-03-01T10:01:00.000Z",
+    "drop": {
+      "id": "uuid",
+      "name": "Air Jordan 1 - Chicago",
+      "price": "180.00",
+      "availableStock": 7
+    }
+  }
+}
+```
+
+---
+
+#### `GET /api/reservations/active`
+Get the current user's active reservation with seconds remaining.
+
+**No request body.**
+
+**Response `200` — Active reservation found:**
+```json
+{
+  "success": true,
+  "data": {
+    "reservationId": "uuid",
+    "dropId": "uuid",
+    "status": "ACTIVE",
+    "reservedAt": "2026-03-01T10:00:00.000Z",
+    "expiresAt": "2026-03-01T10:01:00.000Z",
+    "secondsRemaining": 45,
+    "drop": {
+      "id": "uuid",
+      "name": "Air Jordan 1 - Chicago",
+      "price": "180.00",
+      "imageUrl": "https://example.com/aj1-chicago.png"
+    }
+  }
+}
+```
+
+**Response `200` — No active reservation:**
+```json
+{
+  "success": true,
+  "message": "No active reservation found.",
+  "data": null
+}
+```
+
+---
+
+#### `DELETE /api/reservations/:dropId`
+Cancel an active reservation. Returns stock back to the drop.
+
+**No request body.**
+
+**Response `200`:**
+```json
+{
+  "success": true,
+  "message": "Reservation cancelled successfully.",
+  "data": {
+    "id": "uuid",
+    "status": "EXPIRED",
+    ...
+  }
+}
+```
+
+---
 
 ### Purchases
-- `id` (UUID, primary key)
-- `userId` (foreign key)
-- `dropId` (foreign key)
-- `reservationId` (unique foreign key)
-- `pricePaid` (decimal)
-- `purchasedAt` (timestamp)
 
-## Key Features
+> Requires `Authorization: Bearer <token>` header.
 
-### 🚀 Real-time Updates
-WebSocket events keep clients synchronized:
-- **`stock:updated`**: Emitted when inventory changes
-- **`reservation:expired`**: Notified when a 60-second reservation expires
+#### `POST /api/purchases`
+Complete a purchase. User must have an active non-expired reservation for the drop.
 
-### ⏱️ Automatic Reservation Expiry
-- Reservations automatically expire after 60 seconds
-- Stock is automatically returned to the available pool
-- Servers can reschedule active reservations from database on startup
-
-### 🔒 Security
-- JWT-based authentication for protected routes
-- bcryptjs password hashing
-- CORS enabled for cross-origin requests
-
-### 💾 Database Optimization
-- Indexed queries on reservation expiry times
-- Indexed queries on purchase history per drop
-- Transaction-based operations for consistency
-
-## Socket.IO Events
-
-### Client Connection
-```javascript
-socket.on('connection', (socket) => {
-  console.log(`Connected: ${socket.id}`);
-});
+**Request Body:**
+```json
+{
+  "dropId": "uuid"
+}
 ```
 
-### Real-time Events
-```javascript
-// Listen for stock updates
-socket.on('stock:updated', (data) => {
-  // { dropId: "uuid", availableStock: 85 }
-});
-
-// Listen for reservation expirations
-socket.on('reservation:expired', (data) => {
-  // { dropId: "uuid", reservationId: "uuid" }
-});
+**Response `201`:**
+```json
+{
+  "success": true,
+  "message": "Purchase completed successfully.",
+  "data": {
+    "purchaseId": "uuid",
+    "dropId": "uuid",
+    "pricePaid": "180.00",
+    "purchasedAt": "2026-03-01T10:00:45.000Z",
+    "drop": {
+      "id": "uuid",
+      "name": "Air Jordan 1 - Chicago",
+      "price": "180.00"
+    },
+    "purchasedBy": "sneakerhead99"
+  }
+}
 ```
 
-## Health Check
-
-```http
-GET /api/health
-
-Response: { "success": true, "message": "Server is healthy!" }
+**Response `404` — No active reservation:**
+```json
+{
+  "success": false,
+  "message": "No active reservation found for this drop. Please reserve the item first."
+}
 ```
 
-## Environment Variables
+**Response `400` — Reservation expired:**
+```json
+{
+  "success": false,
+  "message": "Your reservation has expired. Please reserve the item again."
+}
+```
 
-| Variable | Description | Example |
-|----------|-------------|---------|
-| `DATABASE_URL` | PostgreSQL connection string | `postgresql://user:pass@localhost/db` |
-| `PORT` | Server port | `3000` |
-| `JWT_SECRET` | Secret key for JWT signing | Your secret key |
+---
 
-## Development Notes
+## WebSocket Events
 
-- Uses Prisma v7.4.1 with PostgreSQL adapter
-- Auto-generated Prisma client types in `generated/prisma/`
-- Migration system for schema versioning
-- Nodemon watches `src/server.js` for file changes in development
+| Event | Direction | Description |
+|---|---|---|
+| `drop:activated` | Server → Client | Drop went live |
+| `drop:ended` | Server → Client | Drop ended |
+| `stock:updated` | Server → Client | Stock count changed |
+| `feed:updated` | Server → Client | Top 3 purchasers updated |
+| `reservation:expired` | Server → Client | Reservation expired |
 
-## License
+---
 
-ISC
+## Architecture Decisions
 
-## Author
+### 60-Second Reservation Expiry
 
-Limited Edition Sneaker Drop Team
+When a user reserves an item, a precise `setTimeout` is scheduled for **exactly** when the reservation expires:
+
+```js
+const delay = new Date(reservation.expiresAt) - new Date();
+setTimeout(() => expireSingleReservation(reservation.id, reservation.dropId), delay);
+```
+
+When it fires:
+1. Checks reservation is still `ACTIVE` (user may have purchased before timer fired)
+2. Runs a DB transaction — marks reservation `EXPIRED` + increments `availableStock` by 1
+3. Emits `stock:updated` and `reservation:expired` to all clients instantly
+
+This was chosen over polling (e.g. every 10 seconds) because it fires at the **exact millisecond** — keeping the frontend countdown and backend stock update perfectly in sync.
+
+**On server restart:** `rescheduleOnStartup()` re-schedules timeouts for all still-active reservations. Reservations that expired during downtime are expired immediately.
+
+---
+
+### Drop Scheduling
+
+When a drop is created, `setTimeout` timers are scheduled for `startsAt` and `endsAt`. On server restart, `rescheduleDropsOnStartup()` handles all missed scenarios:
+
+| Case | Condition | Action |
+|---|---|---|
+| 1 | `SCHEDULED`, `startsAt` future | Schedule activation |
+| 2 | `SCHEDULED`, `startsAt` passed, `endsAt` future | Activate now + schedule ending |
+| 3 | `SCHEDULED`, both passed during downtime | Skip to `ENDED` directly |
+| 4 | `ACTIVE`, `endsAt` future | Schedule ending |
+| 5 | `ACTIVE`, `endsAt` passed | End immediately |
+
+> **Constraint:** `startsAt` and `endsAt` cannot be more than **24 days** in the future due to Node.js `setTimeout` 32-bit integer limit (~24.8 days max).
+
+---
+
+### Oversell Prevention
+
+The reservation uses a single **atomic SQL operation** to prevent multiple users from claiming the last item simultaneously:
+
+```sql
+UPDATE drops
+SET available_stock = available_stock - 1
+WHERE id = $dropId
+AND available_stock > 0
+```
+
+PostgreSQL places an exclusive row-level lock on the drop row. The stock check and decrement happen as one indivisible unit. If 100 users hit Reserve simultaneously, only the first one with available stock succeeds — the rest get 0 affected rows and receive an `OUT_OF_STOCK` error.
+
+---
+
+## Key Constraints
+
+- One active reservation per user at a time across all drops
+- Reservations expire after 60 seconds
+- A drop cannot be manually ended if it has active reservations
+- `startsAt` and `endsAt` max 24 days in the future
+- Stock updates not allowed on `ENDED` drops
