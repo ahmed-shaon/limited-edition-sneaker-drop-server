@@ -70,7 +70,7 @@ export const createReservation = async ({ userId, dropId }) => {
     },
   });
 
-    // 5. Schedule precise expiry timeout for this reservation
+  // 5. Schedule precise expiry timeout for this reservation
   scheduleExpiry(reservation);
 
   return reservation;
@@ -131,7 +131,6 @@ export const getActiveReservationForUser = async ({ userId }) => {
   };
 };
 
-
 /**
  * Cancel a reservation manually
  * - Returns stock back to the drop
@@ -169,51 +168,4 @@ export const cancelReservation = async ({ userId, dropId }) => {
   ]);
 
   return updatedReservation;
-};
-
-/**
- * Expire stale reservations (called by background job)
- * - Finds all ACTIVE reservations past their expiresAt
- * - Marks them as EXPIRED
- * - Returns stock back to the drop
- * - Returns list of expired reservations for socket broadcast
- */
-export const expireStaleReservations = async () => {
-  const now = new Date();
-
-  // Find all stale reservations
-  const staleReservations = await prisma.reservation.findMany({
-    where: {
-      status: 'ACTIVE',
-      expiresAt: { lt: now },
-    },
-  });
-
-  if (staleReservations.length === 0) return [];
-
-  // Group by dropId to batch the stock increments
-  const stockIncrements = staleReservations.reduce((acc, reservation) => {
-    acc[reservation.dropId] = (acc[reservation.dropId] || 0) + 1;
-    return acc;
-  }, {});
-
-  const reservationIds = staleReservations.map((r) => r.id);
-
-  // Run all updates in a transaction
-  await prisma.$transaction([
-    // Mark all stale reservations as EXPIRED
-    prisma.reservation.updateMany({
-      where: { id: { in: reservationIds } },
-      data: { status: 'EXPIRED' },
-    }),
-    // Increment stock for each affected drop
-    ...Object.entries(stockIncrements).map(([dropId, count]) =>
-      prisma.drop.update({
-        where: { id: dropId },
-        data: { availableStock: { increment: count } },
-      })
-    ),
-  ]);
-
-  return staleReservations;
 };
